@@ -1,139 +1,107 @@
-# Simple JSON REST API Server
+# Simple JSON REST API Server (Validation & Centralized Error Handling)
 
-A beginner-friendly HTTP REST API server built with **Node.js** and **Express.js** that serves JSON responses across multiple routes, including a 404 handler and a global error handler.
+A beginner-friendly Node.js and Express.js REST API server featuring **Zod schema validation** for incoming request bodies, a **consistent JSON response format**, and **centralized error-handling middleware** that never leaks stack traces or internal server details.
 
 ## Technologies Used
 
-- **Node.js** — JavaScript runtime for running JavaScript on the server.
-- **Express.js** — Lightweight web framework for defining routes, middleware, and HTTP responses.
+- **Node.js** — JavaScript runtime environment
+- **Express.js** — Web framework for routing and middleware
+- **Zod** — TypeScript-first schema validation library used in JavaScript for request-body validation
 
 ## Project Structure
 
 ```text
 json rest api server/
-├── server.js       # Main Express application, routes, and error handlers
-├── package.json    # Project metadata, scripts, and dependencies
-├── README.md       # Project documentation
-└── .gitignore      # Files and folders excluded from Git (e.g., node_modules)
+├── middleware/
+│   ├── errorHandler.js        # AppError class + centralized error-handling middleware
+│   └── validate.js            # Reusable request-body validation middleware
+├── schemas/
+│   └── validationSchemas.js   # Zod schemas for users and products
+├── server.js                  # Express app, routes, 404 forwarding, and error handler setup
+├── package.json               # Project metadata, scripts, and dependencies
+├── README.md                  # Project documentation
+└── .gitignore                 # Files and folders excluded from Git
 ```
 
 ## Installation
 
-1. Make sure **Node.js** (which includes `npm`) is installed on your machine.
-2. Open a terminal in the project folder and install the dependencies:
+1. Ensure **Node.js** (and `npm`) are installed.
+2. Install dependencies:
 
 ```bash
 npm install
 ```
 
-## Starting the Server
+## Running the Server
 
-Run the following command:
+Start the server:
 
 ```bash
 npm start
 ```
 
-By default, the server listens on port `3000` (`http://localhost:3000`). You can override this by setting the `PORT` environment variable.
+By default, the server runs on `http://localhost:3000`. You can change the port by setting the `PORT` environment variable (e.g., `PORT=3001 npm start`).
 
-## Available API Routes
+## API Endpoints
 
-### 1. `GET /`
-Returns a welcome message and server status.
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/` | Welcome message and server status |
+| `GET` | `/api/users` | Get all sample users |
+| `POST` | `/api/users` | Create a user (`name`, `email`, optional `age`) |
+| `GET` | `/api/products` | Get all sample products |
+| `POST` | `/api/products` | Create a product (`name`, `price`) |
+| `GET` | `/api/status` | Server health/status check |
+| `GET` | `/api/test-error` | Simulates an unexpected server error (for testing centralized error handling) |
 
-**Example Response (`200 OK`):**
+## Example Responses
+
+### Successful Response (`201 Created` on `POST /api/users`)
+
 ```json
 {
-  "message": "Welcome to the Simple JSON REST API Server!",
-  "status": "OK"
+  "success": true,
+  "message": "User created successfully",
+  "data": {
+    "id": 4,
+    "name": "Diana Prince",
+    "email": "diana@example.com",
+    "age": 29
+  }
 }
 ```
 
-### 2. `GET /api/users`
-Returns a JSON array of sample users (`id`, `name`, `email`).
+### Validation Error Response (`400 Bad Request`)
 
-**Example Response (`200 OK`):**
-```json
-[
-  {
-    "id": 1,
-    "name": "Alice Johnson",
-    "email": "alice@example.com"
-  },
-  {
-    "id": 2,
-    "name": "Bob Smith",
-    "email": "bob@example.com"
-  },
-  {
-    "id": 3,
-    "name": "Charlie Brown",
-    "email": "charlie@example.com"
-  }
-]
-```
-
-### 3. `GET /api/products`
-Returns a JSON array of sample products (`id`, `name`, `price`).
-
-**Example Response (`200 OK`):**
-```json
-[
-  {
-    "id": 1,
-    "name": "Wireless Mouse",
-    "price": 24.99
-  },
-  {
-    "id": 2,
-    "name": "Mechanical Keyboard",
-    "price": 79.99
-  },
-  {
-    "id": 3,
-    "name": "USB-C Hub",
-    "price": 39.5
-  }
-]
-```
-
-### 4. `GET /api/status`
-Returns the server status and a confirmation message that the server is running.
-
-**Example Response (`200 OK`):**
-```json
-{
-  "status": "running",
-  "message": "Server is running smoothly"
-}
-```
-
-## How the 404 Handler Works
-
-Express checks routes in the order they are defined in `server.js`. If an incoming request does not match any of the defined `GET` routes, it reaches the 404 middleware at the bottom of the route list:
-
-```javascript
-app.use((req, res) => {
-  res.status(404).json({
-    success: false,
-    message: 'Route not found'
-  });
-});
-```
-
-This sets the HTTP status code to `404` and sends a clean JSON error response instead of Express's default HTML page.
-
-**Example Response (`404 Not Found`):**
 ```json
 {
   "success": false,
-  "message": "Route not found"
+  "message": "Validation failed",
+  "errors": [
+    {
+      "field": "email",
+      "message": "Invalid email address"
+    }
+  ]
 }
 ```
 
-## Decisions Made During Development
+### Unexpected Server Error Response (`500 Internal Server Error`)
 
-- **Single-file layout (`server.js`)**: Kept all routes and middleware in one file so a beginner can read the entire request flow top-to-bottom without jumping across multiple folders.
-- **In-memory sample arrays**: Used plain JavaScript arrays for `users` and `products` instead of a database to keep setup zero-config.
-- **Safe JSON error handling**: Added a 4-argument Express error middleware `(err, req, res, next)` that logs the error on the server while returning only a generic JSON message and status code to the client, avoiding accidental exposure of stack traces or internal details.
-- **Minimal dependencies**: Only `express` is installed to keep the project lightweight and easy to understand.
+```json
+{
+  "success": false,
+  "message": "Internal server error"
+}
+```
+
+## How Input Validation & Centralized Error Handling Work
+
+1. **Input Validation (`middleware/validate.js` + `schemas/validationSchemas.js`)**:
+   Every `POST` route passes its Zod schema into `validate(schema)` before the route handler runs. `schema.safeParse(req.body)` checks required fields, types, and formats (like valid emails and positive numbers). If validation fails, `validate` calls `next(result.error)` so no route needs its own validation error-formatting code.
+
+2. **Centralized Error Handling (`middleware/errorHandler.js`)**:
+   Express routes forward all errors—validation errors, `AppError` operational errors (such as `404 Route not found` or `409` duplicate email), malformed JSON `SyntaxError`s, and unexpected runtime errors—to the single `errorHandler` middleware registered at the bottom of `server.js`.
+
+3. **Security**:
+   `errorHandler` never sends `err.stack` or internal error messages to API clients. Detailed error logs are printed only to the server console during development (`NODE_ENV !== 'production'`).
