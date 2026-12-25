@@ -1,0 +1,20 @@
+{
+  "name": "json-api-server",
+  "version": "1.0.0",
+  "description": "A simple beginner-friendly JSON REST API server built with Node.js and Express.js",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [
+    "nodejs",
+    "express",
+    "rest-api",
+    "json",
+    "beginner"
+  ],
+  "license": "ISC",
+  "dependencies": {
+    "express": "^5.1.0"
+  }
+}
