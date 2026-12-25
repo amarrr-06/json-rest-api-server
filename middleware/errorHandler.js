@@ -1,7 +1,7 @@
 const { ZodError } = require('zod');
 
 /**
- * Custom application error for known, operational errors (e.g., 404, 409).
+ * Custom application error for known, operational errors (e.g., 400, 404, 409).
  */
 class AppError extends Error {
   constructor(message, statusCode = 500) {
@@ -14,8 +14,9 @@ class AppError extends Error {
 
 /**
  * Centralized Express error-handling middleware.
- * Formats validation errors, application errors, and unexpected errors
- * into a consistent JSON response without leaking stack traces.
+ * Formats validation errors, database errors, application errors, and
+ * unexpected server errors into consistent JSON responses without exposing
+ * stack traces or internal details.
  */
 const errorHandler = (err, req, res, next) => {
   const isDev = process.env.NODE_ENV !== 'production';
@@ -56,7 +57,36 @@ const errorHandler = (err, req, res, next) => {
     });
   }
 
-  // 4. Unexpected server errors: log details only in development console
+  // 4. PostgreSQL constraint / syntax errors
+  if (err.code === '23505') {
+    return res.status(409).json({
+      success: false,
+      message: 'A record with this unique value already exists'
+    });
+  }
+
+  if (err.code === '22P02') {
+    return res.status(400).json({
+      success: false,
+      message: 'Invalid input syntax'
+    });
+  }
+
+  if (err.code === '23503') {
+    return res.status(400).json({
+      success: false,
+      message: 'Referenced record does not exist'
+    });
+  }
+
+  if (err.code === '23514') {
+    return res.status(400).json({
+      success: false,
+      message: 'Input value violates database constraint'
+    });
+  }
+
+  // 5. Unexpected server / database connection errors: log details only in server console
   if (isDev) {
     console.error('Unexpected server error:', err);
   } else {
@@ -73,4 +103,3 @@ module.exports = {
   AppError,
   errorHandler
 };
-

@@ -28,6 +28,11 @@ const createUserSchema = z.object({
 });
 
 /**
+ * Schema for validating PUT /api/users/:id request bodies.
+ */
+const updateUserSchema = createUserSchema;
+
+/**
  * Schema for validating POST /api/products request bodies.
  */
 const createProductSchema = z.object({
@@ -46,8 +51,14 @@ const createProductSchema = z.object({
     .positive('Price must be greater than 0')
 });
 
+/**
+ * Schema for validating PUT /api/products/:id request bodies.
+ */
+const updateProductSchema = createProductSchema;
+
 module.exports = {
   createUserSchema,
-  createProductSchema
+  updateUserSchema,
+  createProductSchema,
+  updateProductSchema
 };
-

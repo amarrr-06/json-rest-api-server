@@ -1,21 +1,29 @@
 {
   "name": "json-api-server",
   "version": "1.0.0",
-  "description": "A simple beginner-friendly JSON REST API server built with Node.js and Express.js",
+  "description": "A beginner-friendly PostgreSQL-backed JSON REST API server built with Node.js and Express.js",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "migrate:up": "node-pg-migrate up",
+    "migrate:down": "node-pg-migrate down",
+    "migrate:reset": "node-pg-migrate down 0 && node-pg-migrate up",
+    "seed": "node scripts/seed.js"
   },
   "keywords": [
     "nodejs",
     "express",
+    "postgresql",
+    "pg",
     "rest-api",
-    "json",
-    "beginner"
+    "json"
   ],
   "license": "ISC",
   "dependencies": {
+    "dotenv": "^17.4.1",
     "express": "^5.1.0",
-    "zod": "^4.6.7"
+    "node-pg-migrate": "^8.0.4",
+    "pg": "^8.20.0",
+    "zod": "^4.3.6"
   }
 }

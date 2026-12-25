@@ -1,62 +1,141 @@
-# Simple JSON REST API Server (Validation & Centralized Error Handling)
+# JSON REST API Server (PostgreSQL + Migrations + Validation)
 
-A beginner-friendly Node.js and Express.js REST API server featuring **Zod schema validation** for incoming request bodies, a **consistent JSON response format**, and **centralized error-handling middleware** that never leaks stack traces or internal server details.
+A beginner-friendly Node.js and Express.js REST API server backed by **PostgreSQL**, featuring **database migrations** (`node-pg-migrate`), **parameterized SQL queries** (`pg`), an **idempotent seed script**, **Zod schema validation**, and **centralized error handling**.
 
 ## Technologies Used
 
-- **Node.js** — JavaScript runtime environment
+- **Node.js** — JavaScript runtime
 - **Express.js** — Web framework for routing and middleware
-- **Zod** — TypeScript-first schema validation library used in JavaScript for request-body validation
+- **PostgreSQL** — Relational database
+- **pg (`node-postgres`)** — PostgreSQL client and connection pool
+- **node-pg-migrate** — SQL/JS database migration runner
+- **Zod** — Request-body schema validation
+- **dotenv** — Environment variable loader
 
 ## Project Structure
 
 ```text
-json rest api server/
+json-rest-api-server/
+├── migrations/
+│   └── 1700000000001_create-users-and-products.js
+├── scripts/
+│   └── seed.js
+├── db/
+│   └── pool.js
 ├── middleware/
-│   ├── errorHandler.js        # AppError class + centralized error-handling middleware
-│   └── validate.js            # Reusable request-body validation middleware
+│   ├── errorHandler.js
+│   └── validate.js
 ├── schemas/
-│   └── validationSchemas.js   # Zod schemas for users and products
-├── server.js                  # Express app, routes, 404 forwarding, and error handler setup
-├── package.json               # Project metadata, scripts, and dependencies
-├── README.md                  # Project documentation
-└── .gitignore                 # Files and folders excluded from Git
+│   └── validationSchemas.js
+├── routes/
+│   ├── usersRoutes.js
+│   └── productsRoutes.js
+├── .env.example
+├── .gitignore
+├── package.json
+├── package-lock.json
+├── server.js
+└── README.md
 ```
 
 ## Installation
 
-1. Ensure **Node.js** (and `npm`) are installed.
-2. Install dependencies:
+1. Install dependencies:
 
 ```bash
 npm install
 ```
 
-## Running the Server
+## PostgreSQL Setup
 
-Start the server:
+1. Install **PostgreSQL** locally (for example, on Windows using `winget install PostgreSQL.PostgreSQL.17` or the official PostgreSQL installer) and make sure the PostgreSQL service is running on port `5432`.
+2. Create a database named `json_api_db`:
+
+```sql
+CREATE DATABASE json_api_db;
+```
+
+## Environment Variable Configuration
+
+1. Copy `.env.example` to `.env`:
+
+```bash
+cp .env.example .env
+```
+
+2. Update `.env` with your PostgreSQL credentials:
+
+```env
+PORT=3000
+NODE_ENV=development
+DATABASE_URL=postgres://postgres:your_password@localhost:5432/json_api_db
+```
+
+> **Note:** `.env` is listed in `.gitignore` and must never be committed to GitHub.
+
+## Running Migrations
+
+Create the `users` and `products` tables in PostgreSQL:
+
+```bash
+npm run migrate:up
+```
+
+### Rebuilding the Database from Scratch
+
+Roll back all migrations and re-apply them cleanly:
+
+```bash
+npm run migrate:reset
+```
+
+## Running the Seed Script
+
+Insert realistic sample users and products (safe to run repeatedly without creating duplicates):
+
+```bash
+npm run seed
+```
+
+## Starting the Server
 
 ```bash
 npm start
 ```
 
-By default, the server runs on `http://localhost:3000`. You can change the port by setting the `PORT` environment variable (e.g., `PORT=3001 npm start`).
+The server listens on `http://localhost:3000` (or the `PORT` in `.env`).
 
 ## API Endpoints
 
-| Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `GET` | `/` | Welcome message and server status |
-| `GET` | `/api/users` | Get all sample users |
-| `POST` | `/api/users` | Create a user (`name`, `email`, optional `age`) |
-| `GET` | `/api/products` | Get all sample products |
-| `POST` | `/api/products` | Create a product (`name`, `price`) |
-| `GET` | `/api/status` | Server health/status check |
-| `GET` | `/api/test-error` | Simulates an unexpected server error (for testing centralized error handling) |
+### Health & Info
+- `GET /` — Welcome message
+- `GET /api/status` — Server and PostgreSQL connection health check
 
-## Example Responses
+### Users (`/api/users`)
+- `GET /api/users` — Get all users
+- `GET /api/users/:id` — Get a user by ID
+- `POST /api/users` — Create a user (`name`, `email`, optional `age`)
+- `PUT /api/users/:id` — Update a user by ID
+- `DELETE /api/users/:id` — Delete a user by ID
 
-### Successful Response (`201 Created` on `POST /api/users`)
+### Products (`/api/products`)
+- `GET /api/products` — Get all products
+- `GET /api/products/:id` — Get a product by ID
+- `POST /api/products` — Create a product (`name`, `price`)
+- `PUT /api/products/:id` — Update a product by ID
+- `DELETE /api/products/:id` — Delete a product by ID
+
+## Example Requests
+
+### Create a User (`POST /api/users`)
+
+```bash
+curl -X POST http://localhost:3000/api/users \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Diana Prince","email":"diana@example.com","age":29}'
+```
+
+**Response (`201 Created`):**
 
 ```json
 {
@@ -66,12 +145,14 @@ By default, the server runs on `http://localhost:3000`. You can change the port 
     "id": 4,
     "name": "Diana Prince",
     "email": "diana@example.com",
-    "age": 29
+    "age": 29,
+    "created_at": "2026-12-25T21:00:00.000Z",
+    "updated_at": "2026-12-25T21:00:00.000Z"
   }
 }
 ```
 
-### Validation Error Response (`400 Bad Request`)
+### Validation Error (`400 Bad Request`)
 
 ```json
 {
@@ -85,23 +166,3 @@ By default, the server runs on `http://localhost:3000`. You can change the port 
   ]
 }
 ```
-
-### Unexpected Server Error Response (`500 Internal Server Error`)
-
-```json
-{
-  "success": false,
-  "message": "Internal server error"
-}
-```
-
-## How Input Validation & Centralized Error Handling Work
-
-1. **Input Validation (`middleware/validate.js` + `schemas/validationSchemas.js`)**:
-   Every `POST` route passes its Zod schema into `validate(schema)` before the route handler runs. `schema.safeParse(req.body)` checks required fields, types, and formats (like valid emails and positive numbers). If validation fails, `validate` calls `next(result.error)` so no route needs its own validation error-formatting code.
-
-2. **Centralized Error Handling (`middleware/errorHandler.js`)**:
-   Express routes forward all errors—validation errors, `AppError` operational errors (such as `404 Route not found` or `409` duplicate email), malformed JSON `SyntaxError`s, and unexpected runtime errors—to the single `errorHandler` middleware registered at the bottom of `server.js`.
-
-3. **Security**:
-   `errorHandler` never sends `err.stack` or internal error messages to API clients. Detailed error logs are printed only to the server console during development (`NODE_ENV !== 'production'`).
