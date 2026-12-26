@@ -1,7 +1,7 @@
 const { ZodError } = require('zod');
 
 /**
- * Custom application error for known, operational errors (e.g., 400, 404, 409).
+ * Custom application error for known, operational errors (e.g., 400, 401, 403, 404, 409).
  */
 class AppError extends Error {
   constructor(message, statusCode = 500) {
@@ -14,12 +14,12 @@ class AppError extends Error {
 
 /**
  * Centralized Express error-handling middleware.
- * Formats validation errors, database errors, application errors, and
- * unexpected server errors into consistent JSON responses without exposing
+ * Formats validation errors, JWT errors, database errors, application errors,
+ * and unexpected server errors into consistent JSON responses without exposing
  * stack traces or internal details.
  */
 const errorHandler = (err, req, res, next) => {
-  const isDev = process.env.NODE_ENV !== 'production';
+  const isDev = process.env.NODE_ENV === 'development';
 
   // 1. Zod schema validation errors
   if (err instanceof ZodError || err.name === 'ZodError') {
@@ -49,7 +49,22 @@ const errorHandler = (err, req, res, next) => {
     });
   }
 
-  // 3. Known application errors (AppError)
+  // 3. JWT errors
+  if (err.name === 'JsonWebTokenError') {
+    return res.status(401).json({
+      success: false,
+      message: 'Invalid authentication token.'
+    });
+  }
+
+  if (err.name === 'TokenExpiredError') {
+    return res.status(401).json({
+      success: false,
+      message: 'Authentication token has expired.'
+    });
+  }
+
+  // 4. Known application errors (AppError)
   if (err instanceof AppError || err.isOperational) {
     return res.status(err.statusCode || 400).json({
       success: false,
@@ -57,7 +72,7 @@ const errorHandler = (err, req, res, next) => {
     });
   }
 
-  // 4. PostgreSQL constraint / syntax errors
+  // 5. PostgreSQL constraint / syntax errors
   if (err.code === '23505') {
     return res.status(409).json({
       success: false,
@@ -86,10 +101,10 @@ const errorHandler = (err, req, res, next) => {
     });
   }
 
-  // 5. Unexpected server / database connection errors: log details only in server console
+  // 6. Unexpected server / database errors: log details only in development console
   if (isDev) {
     console.error('Unexpected server error:', err);
-  } else {
+  } else if (process.env.NODE_ENV !== 'test') {
     console.error('Unexpected server error:', err.message);
   }
 

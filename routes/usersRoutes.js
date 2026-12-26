@@ -1,13 +1,14 @@
 const express = require('express');
 const db = require('../db/pool');
 const validate = require('../middleware/validate');
+const authMiddleware = require('../middleware/authMiddleware');
 const { AppError } = require('../middleware/errorHandler');
-const {
-  createUserSchema,
-  updateUserSchema
-} = require('../schemas/validationSchemas');
+const { updateProfileSchema } = require('../schemas/validationSchemas');
 
 const router = express.Router();
+
+// All user routes require a valid JWT
+router.use(authMiddleware);
 
 /**
  * Parse and validate a positive integer route parameter.
@@ -20,16 +21,97 @@ function parsePositiveId(rawId, label = 'ID') {
   return id;
 }
 
-// GET /api/users - Get all users
+/**
+ * Ensure the authenticated user owns the requested user ID.
+ */
+function assertOwnership(requestedId, authenticatedUserId) {
+  if (requestedId !== authenticatedUserId) {
+    throw new AppError('Access denied: you can only access your own account', 403);
+  }
+}
+
+// GET /api/users/me - Get authenticated user's profile
+router.get('/me', async (req, res, next) => {
+  try {
+    const result = await db.query(
+      'SELECT id, name, email, age, created_at, updated_at FROM users WHERE id = $1',
+      [req.user.id]
+    );
+
+    if (result.rows.length === 0) {
+      return next(new AppError('User not found', 404));
+    }
+
+    res.json({
+      success: true,
+      message: 'Profile retrieved successfully',
+      data: result.rows[0]
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/users/me - Update authenticated user's own profile (name, age only)
+router.put('/me', validate(updateProfileSchema), async (req, res, next) => {
+  try {
+    const { name, age } = req.body;
+
+    const result = await db.query(
+      `UPDATE users
+       SET name = $1, age = $2, updated_at = CURRENT_TIMESTAMP
+       WHERE id = $3
+       RETURNING id, name, email, age, created_at, updated_at`,
+      [name, age ?? null, req.user.id]
+    );
+
+    if (result.rows.length === 0) {
+      return next(new AppError('User not found', 404));
+    }
+
+    res.json({
+      success: true,
+      message: 'Profile updated successfully',
+      data: result.rows[0]
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/users/me - Delete authenticated user's own account
+router.delete('/me', async (req, res, next) => {
+  try {
+    const result = await db.query(
+      'DELETE FROM users WHERE id = $1 RETURNING id, name, email',
+      [req.user.id]
+    );
+
+    if (result.rows.length === 0) {
+      return next(new AppError('User not found', 404));
+    }
+
+    res.json({
+      success: true,
+      message: 'Account deleted successfully',
+      data: result.rows[0]
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/users - Return only the authenticated user's own record
 router.get('/', async (req, res, next) => {
   try {
     const result = await db.query(
-      'SELECT id, name, email, age, created_at, updated_at FROM users ORDER BY id ASC'
+      'SELECT id, name, email, age, created_at, updated_at FROM users WHERE id = $1',
+      [req.user.id]
     );
 
     res.json({
       success: true,
-      message: 'Users retrieved successfully',
+      message: 'User retrieved successfully',
       data: result.rows
     });
   } catch (err) {
@@ -37,10 +119,12 @@ router.get('/', async (req, res, next) => {
   }
 });
 
-// GET /api/users/:id - Get a single user by ID
+// GET /api/users/:id - Get user by ID (strictly restricted to owner)
 router.get('/:id', async (req, res, next) => {
   try {
     const id = parsePositiveId(req.params.id, 'user ID');
+    assertOwnership(id, req.user.id);
+
     const result = await db.query(
       'SELECT id, name, email, age, created_at, updated_at FROM users WHERE id = $1',
       [id]
@@ -60,39 +144,19 @@ router.get('/:id', async (req, res, next) => {
   }
 });
 
-// POST /api/users - Create a new user
-router.post('/', validate(createUserSchema), async (req, res, next) => {
-  try {
-    const { name, email, age } = req.body;
-    const result = await db.query(
-      `INSERT INTO users (name, email, age)
-       VALUES ($1, $2, $3)
-       RETURNING id, name, email, age, created_at, updated_at`,
-      [name, email, age ?? null]
-    );
-
-    res.status(201).json({
-      success: true,
-      message: 'User created successfully',
-      data: result.rows[0]
-    });
-  } catch (err) {
-    next(err);
-  }
-});
-
-// PUT /api/users/:id - Update an existing user
-router.put('/:id', validate(updateUserSchema), async (req, res, next) => {
+// PUT /api/users/:id - Update user by ID (strictly restricted to owner)
+router.put('/:id', validate(updateProfileSchema), async (req, res, next) => {
   try {
     const id = parsePositiveId(req.params.id, 'user ID');
-    const { name, email, age } = req.body;
+    assertOwnership(id, req.user.id);
 
+    const { name, age } = req.body;
     const result = await db.query(
       `UPDATE users
-       SET name = $1, email = $2, age = $3, updated_at = CURRENT_TIMESTAMP
-       WHERE id = $4
+       SET name = $1, age = $2, updated_at = CURRENT_TIMESTAMP
+       WHERE id = $3
        RETURNING id, name, email, age, created_at, updated_at`,
-      [name, email, age ?? null, id]
+      [name, age ?? null, id]
     );
 
     if (result.rows.length === 0) {
@@ -109,10 +173,12 @@ router.put('/:id', validate(updateUserSchema), async (req, res, next) => {
   }
 });
 
-// DELETE /api/users/:id - Delete a user
+// DELETE /api/users/:id - Delete user by ID (strictly restricted to owner)
 router.delete('/:id', async (req, res, next) => {
   try {
     const id = parsePositiveId(req.params.id, 'user ID');
+    assertOwnership(id, req.user.id);
+
     const result = await db.query(
       'DELETE FROM users WHERE id = $1 RETURNING id, name, email',
       [id]
@@ -133,4 +199,3 @@ router.delete('/:id', async (req, res, next) => {
 });
 
 module.exports = router;
-
